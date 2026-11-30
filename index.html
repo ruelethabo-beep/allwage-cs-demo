@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AllWage CS Command Center — 30-Day Operating Prototype | Thabo Ruele</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const EMPLOYERS = [
+      {
+        id: 'EMP-104',
+        name: 'Tshwane Logistics Group',
+        sector: 'Supply Chain & Fleet',
+        staff: 1450,
+        tier: 'Tier 1',
+        status: 'Critical',
+        bucket: 'focus',
+        utilization: '28% (-34%)',
+        payrollHealth: '2 Failed CSV Syncs',
+        tickets7d: 29,
+        signal: 'Sage VIP payroll export rejected twice before mid-month cutoff; 29 employees hit R0 balance errors.',
+        playbook: [
+          'Call Payroll Manager today with pre-validated CSV header mapping template.',
+          'Push manual balance sync for 1,450 eligible staff before Friday 14:00 cutoff.',
+          'Send pre-approved WhatsApp broadcast to affected staff confirming access restored.'
+        ],
+        draftEmail: 'Hi Sipho — flagged that two Sage VIP payroll syncs stalled ahead of this week’s cutoff. I have mapped the exact column fix and queued a manual sync so your 1,450 staff can access earned wages before Friday. Free for a 10-min call at 11:00 to confirm?'
+      },
+      {
+        id: 'EMP-219',
+        name: 'Cape Fresh Foods (Pty) Ltd',
+        sector: 'Food Manufacturing',
+        staff: 820,
+        tier: 'Tier 1',
+        status: 'At-Risk',
+        bucket: 'focus',
+        utilization: '41% (-21%)',
+        payrollHealth: 'Healthy Sync',
+        tickets7d: 11,
+        signal: 'Primary HR Champion resigned 3 weeks ago; new HR lead has not distributed onboarding QR posters.',
+        playbook: [
+          'Schedule 15-min onboarding reset with incoming HR Manager.',
+          'Deliver localized English/Afrikaans/isiZulu shift-floor activation posters.',
+          'Trigger automated WhatsApp activation nudge to 310 registered-but-inactive employees.'
+        ],
+        draftEmail: 'Hi Annelize — welcome aboard at Cape Fresh Foods. Noticed employee activation dipped slightly during the HR handover, so I prepared a 1-page launch kit and WhatsApp activation campaign for your shift leads. Can we do a quick 15-min alignment on Thursday?'
+      },
+      {
+        id: 'EMP-088',
+        name: 'Metro Guard Security Services',
+        sector: 'Private Security',
+        staff: 2100,
+        tier: 'Tier 1',
+        status: 'At-Risk',
+        bucket: 'focus',
+        utilization: '54% (-12%)',
+        payrollHealth: 'Bank Verification Spike',
+        tickets7d: 18,
+        signal: '18 guards hit Capitec/TymeBank account name mismatch timeouts during weekend shift sign-up.',
+        playbook: [
+          'Batch-verify 18 pending bank validation tickets via Ops escalation queue.',
+          'Flag recurring weekend bank-API timeout pattern to Engineering in Friday Product Digest.'
+        ],
+        draftEmail: 'Hi David — we spotted 18 guards hitting bank verification delays over the weekend shift onboarding. Our ops team is clearing all 18 manually today and tightening the validation flow so weekend sign-ups clear automatically.'
+      },
+      {
+        id: 'EMP-301',
+        name: 'Randburg Retail Holdings',
+        sector: 'Retail',
+        staff: 310,
+        tier: 'Tier 3',
+        status: 'Auto-Pilot',
+        bucket: 'ignored',
+        utilization: '76% (+2%)',
+        payrollHealth: '100% On-Time',
+        tickets7d: 0,
+        signal: 'Zero payroll errors, steady 76% employee utilization, zero escalations in 90 days.',
+        playbook: [
+          'DELIBERATELY IGNORED FOR LIVE CALLS IN MONTH 1.',
+          'Receives automated monthly HR utilization snapshot only.'
+        ],
+        draftEmail: 'Automated Monthly Snapshot: Randburg Retail Holdings achieved 76% active employee utilization with 100% on-time payroll reconciliation.'
+      },
+      {
+        id: 'EMP-344',
+        name: 'Highveld Hospitality Group',
+        sector: 'Hospitality',
+        staff: 490,
+        tier: 'Tier 3',
+        status: 'Auto-Pilot',
+        bucket: 'ignored',
+        utilization: '69% (0%)',
+        payrollHealth: '100% On-Time',
+        tickets7d: 1,
+        signal: 'Healthy recurring payroll cycles; 1 routine password reset resolved by WhatsApp bot.',
+        playbook: [
+          'DELIBERATELY IGNORED FOR LIVE CALLS IN MONTH 1.',
+          'Handled 100% via self-serve WhatsApp triage.'
+        ],
+        draftEmail: 'Automated Monthly Snapshot: Highveld Hospitality maintained 69% active utilization across 490 staff with zero payroll friction.'
+      }
+    ];
+
+    const WHATSAPP_FLOWS = [
+      {
+        id: 'balance',
+        role: 'Employee (Shift Worker)',
+        prompt: '"Hi, why is my available wage balance showing R0 today? I worked 4 shifts this week."',
+        botSteps: [
+          'Authenticated mobile number (+27 82 *** 4192) -> Linked to Tshwane Logistics Group.',
+          'Checked Time & Attendance sync: Last biometric clock-in batch received Tuesday 18:00.',
+          'Identified root cause: Employer payroll cutoff lock active (24h prior to Friday pay-run).'
+        ],
+        botReply: 'Hi Thabo 👋 Your 4 shifts are logged! Your available balance temporarily shows R0 because Tshwane Logistics is running its standard 24-hour payroll cutoff lock ahead of Friday’s pay-run. Your new accrued balance will unlock automatically tomorrow at 08:00.',
+        outcome: 'Deflected (0 Human Agent Time)'
+      },
+      {
+        id: 'bank',
+        role: 'Employee (New User)',
+        prompt: '"I opened a new Capitec account and need to update my payout bank details before Friday."',
+        botSteps: [
+          'Triggered KYC & Bank Account Change Guardrail (Fraud Prevention Check).',
+          'Verified ID number + live OTP + Capitec account confirmation letter upload.',
+          'Matched account holder name 100% against employer payroll master file.'
+        ],
+        botReply: 'Done ✅ Your Capitec account ending in **4821 has been verified and updated for instant payouts. Your next withdrawal will go straight to your new account.',
+        outcome: 'Deflected in 42 Seconds'
+      },
+      {
+        id: 'hr_fail',
+        role: 'HR / Payroll Manager',
+        prompt: '"URGENT: Our Sage VIP CSV upload failed with Error 402 and payday is tomorrow."',
+        botSteps: [
+          'Detected Tier-1 Payroll Cutoff Keyword ("Error 402" + "payday tomorrow").',
+          'Auto-parsed uploaded CSV headers: Detected DD/MM/YYYY date format instead of YYYY-MM-DD.',
+          'Auto-reformatted file AND alerted Customer Success Lead for immediate confirmation.'
+        ],
+        botReply: 'Hi Sipho — we caught the date-format mismatch (Error 402) in your Sage VIP CSV, auto-corrected the format, and queued it for immediate processing. Our CS Lead has also been notified to confirm your sync clears within 15 minutes.',
+        outcome: 'Smart Escalation + Auto-Fix'
+      }
+    ];
+
+    const QA_INSIGHTS = [
+      {
+        cluster: 'Weekend Bank-Verification Timeouts (Capitec / TymeBank)',
+        volume: '42 interactions (last 7 days)',
+        affectedEmployers: '4 employers (3,850 staff)',
+        severity: 'High Product Friction',
+        recommendation: 'Add async retry queue + instant WhatsApp status update when bank AVS API exceeds 8 seconds.'
+      },
+      {
+        cluster: 'Confusion Around 24h Pre-Payday Cutoff Lock',
+        volume: '118 WhatsApp queries',
+        affectedEmployers: '19 employers',
+        severity: 'UX / Comms Gap',
+        recommendation: 'Display dynamic countdown banner inside AllWage app 48 hours before employer cutoff.'
+      },
+      {
+        cluster: 'Sage VIP CSV Date-Format Rejections',
+        volume: '7 HR tickets',
+        affectedEmployers: '5 employers',
+        severity: 'Onboarding Friction',
+        recommendation: 'Accept both DD/MM/YYYY and YYYY-MM-DD in ingestion parser to eliminate manual HR rework.'
+      }
+    ];
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('radar');
+      const [filterBucket, setFilterBucket] = useState('focus');
+      const [selectedEmployer, setSelectedEmployer] = useState(EMPLOYERS[0]);
+      const [selectedFlow, setSelectedFlow] = useState(WHATSAPP_FLOWS[0]);
+      const [copied, setCopied] = useState(false);
+
+      const visibleEmployers = EMPLOYERS.filter(e =>
+        filterBucket === 'all' ? true : e.bucket === filterBucket
+      );
+
+      const copyEmail = (text) => {
+        navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      };
+
+      return (
+        <div className="min-h-screen text-slate-900">
+          {/* Top Prototype Banner */}
+          <div className="bg-slate-900 text-white px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span className="font-semibold tracking-wide uppercase text-emerald-300">Interactive CS Operating Prototype</span>
+              <span className="text-slate-400 hidden sm:inline">| Built for AllWage Leadership by Thabo Ruele (Synthetic SA Dataset)</span>
+            </div>
+            <span className="text-slate-300 font-medium">Target: 400+ Employers • Zero Added Headcount</span>
+          </div>
+
+          {/* Header & KPI Strip */}
+          <header className="bg-white border-b border-slate-200">
+            <div className="max-w-6xl mx-auto px-4 py-6">
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    allwage<span className="text-emerald-600">.</span> Customer Success Command Center
+                  </h1>
+                  <p className="text-sm text-slate-500 mt-1">
+                    First-30-Day Triage Engine, WhatsApp Deflection Simulator & AI QA Churn Radar
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'radar', label: '1. 400-Client Triage Radar' },
+                    { id: 'whatsapp', label: '2. WhatsApp Deflection Sim' },
+                    { id: 'calliq', label: '3. AI QA & Product Digest' }
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+                        activeTab === tab.id
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* KPI Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-6">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-medium text-slate-500">Total Active Employers</div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1">412</div>
+                  <div className="text-xs text-slate-500 mt-1">~148,000 covered workers</div>
+                </div>
+                <div className="p-4 rounded-xl bg-rose-50 border border-rose-200">
+                  <div className="text-xs font-medium text-rose-700">Month-1 Priority Focus</div>
+                  <div className="text-2xl font-bold text-rose-700 mt-1">37 <span className="text-sm font-medium">(9%)</span></div>
+                  <div className="text-xs text-rose-600 mt-1">Payroll friction or &gt;20% drop</div>
+                </div>
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="text-xs font-medium text-emerald-700">Deliberately Auto-Piloted</div>
+                  <div className="text-2xl font-bold text-emerald-700 mt-1">375 <span className="text-sm font-medium">(91%)</span></div>
+                  <div className="text-xs text-emerald-600 mt-1">Healthy syncs • Automated snapshots</div>
+                </div>
+                <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
+                  <div className="text-xs font-medium text-indigo-700">AI QA & Bot Coverage</div>
+                  <div className="text-2xl font-bold text-indigo-700 mt-1">100%</div>
+                  <div className="text-xs text-indigo-600 mt-1">Up from 8% manual spot-checks</div>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="max-w-6xl mx-auto px-4 py-6">
+            {activeTab === 'radar' && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Left Table */}
+                <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-bold text-slate-900">Portfolio Segmentation (Who Gets Attention vs. Ignored)</h2>
+                      <p className="text-xs text-slate-500">Click any employer to inspect root cause & executable playbook</p>
+                    </div>
+                    <div className="flex gap-1.5 bg-slate-100 p-1 rounded-lg">
+                      <button
+                        onClick={() => setFilterBucket('focus')}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
+                          filterBucket === 'focus' ? 'bg-white text-rose-700 shadow-sm' : 'text-slate-600'
+                        }`}
+                      >
+                        Priority Focus (37)
+                      </button>
+                      <button
+                        onClick={() => setFilterBucket('ignored')}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
+                          filterBucket === 'ignored' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
+                        }`}
+                      >
+                        Ignored / Auto-Pilot (375)
+                      </button>
+                      <button
+                        onClick={() => setFilterBucket('all')}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
+                          filterBucket === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                        }`}
+                      >
+                        All Sample
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {visibleEmployers.map(emp => (
+                      <div
+                        key={emp.id}
+                        onClick={() => setSelectedEmployer(emp)}
+                        className={`p-4 cursor-pointer transition hover:bg-slate-50 ${
+                          selectedEmployer.id === emp.id ? 'bg-emerald-50/50 border-l-4 border-emerald-600' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm text-slate-900">{emp.name}</span>
+                              <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                                {emp.staff.toLocaleString()} staff
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">{emp.signal}</p>
+                          </div>
+                          <span
+                            className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${
+                              emp.status === 'Critical'
+                                ? 'bg-rose-100 text-rose-700'
+                                : emp.status === 'At-Risk'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {emp.status}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-4 mt-3 text-xs text-slate-600">
+                          <span><strong>Utilization:</strong> {emp.utilization}</span>
+                          <span><strong>Payroll:</strong> {emp.payrollHealth}</span>
+                          <span><strong>7d Tickets:</strong> {emp.tickets7d}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Right Playbook Drawer */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-600">
+                        Execution Playbook • {selectedEmployer.tier}
+                      </span>
+                      <span className="text-xs text-slate-400">{selectedEmployer.id}</span>
+                    </div>
+                    <h3 className="text-lg font-bold text-slate-900 mt-1">{selectedEmployer.name}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{selectedEmployer.sector} • {selectedEmployer.staff.toLocaleString()} Employees</p>
+
+                    <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-semibold text-slate-700">Detected Operational Signal</div>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">{selectedEmployer.signal}</p>
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Immediate Action Steps
+                      </div>
+                      <ul className="space-y-2">
+                        {selectedEmployer.playbook.map((step, idx) => (
+                          <li key={idx} className="text-xs text-slate-700 flex items-start gap-2">
+                            <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center shrink-0 text-[10px] mt-0.5">
+                              {idx + 1}
+                            </span>
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Ready-to-Send HR Outreach
+                        </span>
+                        <button
+                          onClick={() => copyEmail(selectedEmployer.draftEmail)}
+                          className="text-xs font-semibold text-emerald-600 hover:text-emerald-700"
+                        >
+                          {copied ? 'Copied!' : 'Copy text'}
+                        </button>
+                      </div>
+                      <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs text-slate-700 leading-relaxed">
+                        {selectedEmployer.draftEmail}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'whatsapp' && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <h2 className="font-bold text-slate-900">Select Incoming WhatsApp Query</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Simulate how WhatsApp Business API + LLM triage deflects routine worker queries & catches urgent HR payroll failures.
+                  </p>
+                  <div className="space-y-2.5 mt-4">
+                    {WHATSAPP_FLOWS.map(flow => (
+                      <button
+                        key={flow.id}
+                        onClick={() => setSelectedFlow(flow)}
+                        className={`w-full text-left p-3.5 rounded-xl border transition ${
+                          selectedFlow.id === flow.id
+                            ? 'border-emerald-600 bg-emerald-50/70'
+                            : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold uppercase text-emerald-700">{flow.role}</div>
+                        <div className="text-xs text-slate-800 font-medium mt-1">{flow.prompt}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <span className="text-xs font-bold uppercase text-slate-400">Live Automation Trace</span>
+                      <h3 className="font-bold text-slate-900">{selectedFlow.role}</h3>
+                    </div>
+                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                      {selectedFlow.outcome}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-4">
+                    <div className="p-3.5 rounded-xl bg-slate-100 text-xs text-slate-800 max-w-lg">
+                      <div className="font-bold text-[11px] text-slate-500 mb-1">INCOMING WHATSAPP MESSAGE</div>
+                      {selectedFlow.prompt}
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-900 text-slate-200 text-xs space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                        Backend Triage & Payroll API Checks
+                      </div>
+                      {selectedFlow.botSteps.map((s, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <span className="text-emerald-400">✓</span>
+                          <span>{s}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-emerald-600 text-white text-xs max-w-lg ml-auto shadow-sm">
+                      <div className="font-bold text-[11px] text-emerald-200 mb-1">AUTOMATED ALLWAGE RESPONSE</div>
+                      <p className="leading-relaxed">{selectedFlow.botReply}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'calliq' && (
+              <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
+                  <div>
+                    <h2 className="font-bold text-lg text-slate-900">AI Quality & Weekly Product Friction Digest</h2>
+                    <p className="text-xs text-slate-500">
+                      Adapted from CallIQ (Claude API) — scoring 100% of support transcripts to turn ticket volume into engineering fixes.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold">
+                    1,240 Interactions Scored This Week
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+                  {QA_INSIGHTS.map((item, idx) => (
+                    <div key={idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between">
+                      <div>
+                        <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                          {item.severity}
+                        </span>
+                        <h3 className="font-bold text-sm text-slate-900 mt-2">{item.cluster}</h3>
+                        <div className="text-xs text-slate-500 mt-2 space-y-1">
+                          <div><strong>Volume:</strong> {item.volume}</div>
+                          <div><strong>Scope:</strong> {item.affectedEmployers}</div>
+                        </div>
+                      </div>
+                      <div className="mt-4 pt-3 border-t border-slate-200 text-xs text-slate-700">
+                        <strong className="text-emerald-700">Product Action:</strong> {item.recommendation}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
